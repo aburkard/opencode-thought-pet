@@ -49,6 +49,7 @@ export function createEmotionTracker(
   ctx: SetupContext<typeof definition>,
   customDefs: () => readonly CharacterDefinition[] = () => [],
   recommendedModels: () => readonly ModelRefInput[] = () => [],
+  variantLookup: (providerID: string, id: string) => string | undefined = () => undefined,
 ): EmotionTracker {
   const initialPrefs = ctx.stores.prefs.value;
   if (
@@ -184,6 +185,7 @@ export function createEmotionTracker(
         modelSpec: p.commentaryModel,
         dynamicFallbacks: recommendedModels(),
         allowExpensive: Boolean(p.allowExpensiveCurator),
+        variantLookup,
         alreadyShown: cursor.shownQuotes,
         customPets: customDefs(),
         isFinal,

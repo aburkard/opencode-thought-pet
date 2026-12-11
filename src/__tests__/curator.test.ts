@@ -27,7 +27,11 @@ describe("curator parsing, sentence boundaries & verbatim verification", () => {
     const curator = new TraceCurator();
     const candidates = curator.resolveCandidates("google/gemini-4-neon");
     expect(candidates.every((c) => isCheapCuratorModel(c))).toBe(true);
-    expect(candidates[0]).toEqual({ providerID: "google", id: "gemini-3.5-flash-lite" });
+    expect(candidates[0]).toEqual({
+      providerID: "google",
+      id: "gemini-3.5-flash-lite",
+      variant: "minimal",
+    });
   });
 
   it("parses provider/model refs cleanly", () => {
@@ -214,6 +218,7 @@ describe("TraceCurator", () => {
     expect(fallbackGen.mock.calls[1]?.[0].model).toEqual({
       providerID: "google",
       id: "gemini-3.5-flash-lite",
+      variant: "minimal",
     });
   });
 
@@ -290,6 +295,7 @@ describe("TraceCurator", () => {
     expect(generateText.mock.calls[1]?.[0].model).toEqual({
       providerID: "google",
       id: "gemini-3.5-flash-lite",
+      variant: "minimal",
     });
   });
 

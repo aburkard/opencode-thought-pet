@@ -4,6 +4,7 @@ import type { BubbleMode, MoodId, PetId } from "./types.js";
 export interface ModelRefInput {
   readonly providerID: string;
   readonly id: string;
+  readonly variant?: string;
 }
 
 export interface TextGenerator {
@@ -55,13 +56,13 @@ export const PROMPT_SNIPPET_TARGET = 165;
 export const HARD_SNIPPET_CAP = 285;
 
 export const SAFE_CHEAP_FALLBACKS: readonly ModelRefInput[] = [
-  { providerID: "google", id: "gemini-3.5-flash-lite" },
-  { providerID: "google", id: "gemini-flash-lite-latest" },
+  { providerID: "google", id: "gemini-3.5-flash-lite", variant: "minimal" },
+  { providerID: "google", id: "gemini-flash-lite-latest", variant: "minimal" },
 ];
 
 // Hard denylist of expensive / flagship / reasoning model identifiers.
 const EXPENSIVE_MODEL_RE =
-  /(neon|hydrogen|carbon|argon|opus|sonnet|pro\b|deep-research|thinking|gpt-5(?!-nano|-mini)|gpt-6(?:\.\d+)?-(?:astra|sol)|gpt-6\.\d+(?!.*(?:luna|mini|nano))|astra|sol\b|terra|fable|\bo1\b|\bo3\b|\bo4\b|\br1\b|\bmax\b)/i;
+  /(neon|hydrogen|carbon|argon|opus|sonnet|pro\b|deep-research|thinking|gpt-5(?!.*(?:luna|mini|nano))|gpt-6(?:\.\d+)?-(?:astra|sol|terra)|gpt-6\.\d+(?!.*(?:luna|mini|nano))|astra|sol\b|terra|fable|\bo1\b|\bo3\b|\bo4\b|\br1\b|\bmax\b)/i;
 
 // Allowlist of lightweight/cheap model tier tokens.
 const CHEAP_MODEL_RE = /(flash-lite|flash|luna|mini|nano|haiku|gemma|ministral|small|lite|free)/i;
@@ -497,6 +498,7 @@ export class TraceCurator {
     opts?: {
       readonly dynamicFallbacks?: readonly ModelRefInput[];
       readonly allowExpensive?: boolean;
+      readonly variantLookup?: (providerID: string, id: string) => string | undefined;
     },
   ): readonly ModelRefInput[] {
     const currentNow = this.now();
@@ -514,7 +516,8 @@ export class TraceCurator {
       const blockedUntil = this.unavailableUntil.get(key) ?? 0;
       if (seen.has(key) || blockedUntil > currentNow) return;
       seen.add(key);
-      list.push(m);
+      const variant = m.variant ?? opts?.variantLookup?.(m.providerID, m.id);
+      list.push(variant ? { providerID: m.providerID, id: m.id, variant } : { providerID: m.providerID, id: m.id });
     };
 
     if (primary) {
@@ -537,6 +540,7 @@ export class TraceCurator {
     readonly modelSpec: string;
     readonly dynamicFallbacks?: readonly ModelRefInput[];
     readonly allowExpensive?: boolean;
+    readonly variantLookup?: (providerID: string, id: string) => string | undefined;
     readonly alreadyShown?: readonly string[];
     readonly customPets?: readonly CharacterDefinition[];
     readonly isFinal?: boolean;
@@ -555,6 +559,7 @@ export class TraceCurator {
     const candidates = this.resolveCandidates(input.modelSpec, {
       dynamicFallbacks: input.dynamicFallbacks,
       allowExpensive: input.allowExpensive,
+      variantLookup: input.variantLookup,
     });
     if (candidates.length === 0) return { interesting: false };
 

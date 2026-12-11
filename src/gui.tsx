@@ -67,7 +67,7 @@ export default Plugin.define({
         .map((id) => ctx.servers.get(id))
         .find((s) => Boolean(s));
 
-    // Sync configured models from the user's active OpenCode server once connected.
+    // Sync configured models & provider display names from the user's active OpenCode server.
     const syncedServers = new Set<string>();
     createEffect(() => {
       const server = getActiveServer();
@@ -76,9 +76,13 @@ export default Plugin.define({
       const key = `${server.id}\n${loc?.directory ?? ""}`;
       if (syncedServers.has(key)) return;
       const existing = server.data.location.model.list(loc);
-      if (!existing || existing.length === 0) {
+      const existingProviders = server.data.location.provider.list(loc);
+      if (!existing || existing.length === 0 || !existingProviders || existingProviders.length === 0) {
         syncedServers.add(key);
-        void server.data.location.model.sync(loc).catch(() => {
+        void Promise.all([
+          server.data.location.model.sync(loc),
+          server.data.location.provider.sync(loc),
+        ]).catch(() => {
           syncedServers.delete(key);
         });
       }
@@ -95,10 +99,31 @@ export default Plugin.define({
       );
     });
 
-    const rankedModels = createMemo(() => rankCuratorModels(configuredModels()));
+    const providerNames = createMemo<ReadonlyMap<string, string>>(() => {
+      const server = getActiveServer();
+      const map = new Map<string, string>();
+      if (!server) return map;
+      const loc = ctx.sessions.current()?.location;
+      const list =
+        server.data.location.provider.list(loc) ??
+        server.data.location.provider.list() ??
+        [];
+      for (const p of list) {
+        if (p.id && p.name) map.set(p.id, p.name);
+      }
+      return map;
+    });
+
+    const rankedModels = createMemo(() =>
+      rankCuratorModels(configuredModels(), providerNames()),
+    );
     const recommendedRefs = createMemo(() =>
       getRecommendedModelRefs(configuredModels(), 5),
     );
+    const variantLookup = (providerID: string, id: string): string | undefined => {
+      const spec = `${providerID}/${id}`;
+      return rankedModels().all.find((m) => m.spec === spec)?.fastVariant;
+    };
 
     const currentModelSummary = createMemo(() => {
       const spec = prefs().commentaryModel.trim();
@@ -117,8 +142,8 @@ export default Plugin.define({
           label: found.name,
           detail:
             found.tier === "expensive"
-              ? `⚠ Expensive · ${found.providerID} · ${found.priceLabel}`
-              : `${found.providerID} · ${found.priceLabel}`,
+              ? `⚠ Expensive · ${found.providerName} · ${found.priceLabel}`
+              : `${found.providerName} · ${found.priceLabel}`,
           isExpensive: found.tier === "expensive",
         };
       }
@@ -133,7 +158,10 @@ export default Plugin.define({
       const server = getActiveServer();
       const loc = ctx.sessions.current()?.location;
       if (server && configuredModels().length === 0) {
-        await server.data.location.model.sync(loc).catch(() => {});
+        await Promise.all([
+          server.data.location.model.sync(loc),
+          server.data.location.provider.sync(loc),
+        ]).catch(() => {});
       }
 
       const catalog = rankedModels();
@@ -153,7 +181,7 @@ export default Plugin.define({
         {
           title: "Auto — Best Fast & Cheap Model",
           description: topRec
-            ? `Automatically uses ${topRec.name} (${topRec.providerID} · ${topRec.priceLabel})`
+            ? `Automatically uses ${topRec.name} (${topRec.providerName} · ${topRec.priceLabel})`
             : "Automatically picks the fastest cheap model configured in OpenCode",
           group: "Recommended (Fast & Cheap)",
           value: AUTO_MODEL_VALUE,
@@ -164,23 +192,19 @@ export default Plugin.define({
           group: "Recommended (Fast & Cheap)",
           value: m.spec,
         })),
-        ...catalog.other.map((m) => ({
-          title: m.name,
-          description: m.description,
-          group: "Other Configured Models",
-          value: m.spec,
-        })),
-        ...catalog.expensive.map((m) => ({
-          title: `⚠ ${m.name}`,
-          description: m.description,
-          group: "Expensive / Flagship (Not Recommended)",
-          value: m.spec,
-        })),
+        ...catalog.byProvider.flatMap((group) =>
+          group.models.map((m) => ({
+            title: m.tier === "expensive" ? `⚠ ${m.name}` : m.name,
+            description: m.description,
+            group: group.providerName,
+            value: m.spec,
+          })),
+        ),
       ];
 
       const picked = await ctx.dialogs.select<string>({
         title: "Choose Thought Pet Curator Model",
-        placeholder: "Search your configured OpenCode models (flash-lite, luna, haiku, free…)",
+        placeholder: "Search models or providers (flash-lite, 3.6, luna, haiku, google…)",
         current: currentVal,
         options,
       });
@@ -270,7 +294,7 @@ export default Plugin.define({
       customPackList().map(buildCustomCharacterDefinition),
     );
 
-    const tracker = createEmotionTracker(ctx, customDefs, recommendedRefs);
+    const tracker = createEmotionTracker(ctx, customDefs, recommendedRefs, variantLookup);
 
     const [pendingCreatorSession, setPendingCreatorSession] = createSignal<string | null>(null);
     let pendingTimer: ReturnType<typeof setTimeout> | undefined;
