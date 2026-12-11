@@ -14,11 +14,13 @@ import {
   BUBBLE_MODES,
   PET_SIZES,
   PET_SIZE_PX,
+  TRACE_FREQUENCIES,
   type BubbleFont,
   type BubbleMode,
   type MoodId,
   type PetId,
   type PetSize,
+  type TraceFrequency,
 } from "../core/types.js";
 import type { definition } from "./definition.js";
 import { PetSprite } from "./sprites.js";
@@ -29,6 +31,12 @@ const BUBBLE_LABELS: Record<BubbleMode, string> = {
   hybrid: "Highlight + Roast",
   roast: "Character Roasts",
   off: "Off (Face Only)",
+};
+
+const FREQUENCY_LABELS: Record<TraceFrequency, string> = {
+  selective: "Selective (Big Moments)",
+  balanced: "Balanced",
+  lively: "Lively (Most Thoughts)",
 };
 
 const BUBBLE_FONT_LABELS: Record<BubbleFont, string> = {
@@ -394,6 +402,13 @@ export function PetOverlay(props: PetOverlayProps) {
     closeMenu();
   };
 
+  const setTraceFrequency = (freq: TraceFrequency) => {
+    props.ctx.stores.prefs.update((d) => {
+      d.traceFrequency = freq;
+    });
+    closeMenu();
+  };
+
   const setBubbleFont = (font: BubbleFont) => {
     props.ctx.stores.prefs.update((d) => {
       d.bubbleFont = font;
@@ -605,6 +620,23 @@ export function PetOverlay(props: PetOverlayProps) {
                               <span>
                                 {prefs().bubbleMode === mode ? "● " : ""}
                                 {BUBBLE_LABELS[mode]}
+                              </span>
+                            </button>
+                          )}
+                        </For>
+                        <div class="tp-menu-sep" />
+                        <div class="tp-menu-header">Frequency</div>
+                        <For each={TRACE_FREQUENCIES}>
+                          {(freq) => (
+                            <button
+                              type="button"
+                              class="tp-menu-item"
+                              data-active={(prefs().traceFrequency ?? "balanced") === freq ? "true" : "false"}
+                              onClick={() => setTraceFrequency(freq)}
+                            >
+                              <span>
+                                {(prefs().traceFrequency ?? "balanced") === freq ? "● " : ""}
+                                {FREQUENCY_LABELS[freq]}
                               </span>
                             </button>
                           )}

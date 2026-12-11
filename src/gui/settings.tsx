@@ -2,7 +2,13 @@ import { usePlugin } from "@opencode/plugin/gui";
 import { For, Show, createMemo, createSignal } from "solid-js";
 import { allCharacters, type CharacterDefinition } from "../core/characters.js";
 import type { CustomPetPack } from "../core/custom-pets.js";
-import type { BubbleFont, BubbleMode, MoodId, PetSize } from "../core/types.js";
+import type {
+  BubbleFont,
+  BubbleMode,
+  MoodId,
+  PetSize,
+  TraceFrequency,
+} from "../core/types.js";
 import type { definition } from "./definition.js";
 import { PetSprite } from "./sprites.js";
 import type { EmotionTracker } from "./tracker.js";
@@ -178,6 +184,27 @@ export function ThoughtPetSettings(props: ThoughtPetSettingsProps) {
             onChange={(value) =>
               ctx.stores.prefs.update((draft) => {
                 draft.bubbleMode = value;
+              })
+            }
+          />
+        </ui.SettingsRow>
+
+        <ui.SettingsRow
+          id="traceFrequency"
+          title={ctx.t("settings.traceFrequency.title")}
+          description={ctx.t("settings.traceFrequency.description")}
+        >
+          <ui.Select<TraceFrequency>
+            label={ctx.t("settings.traceFrequency.title")}
+            value={prefs().traceFrequency ?? "balanced"}
+            options={[
+              { value: "selective", label: "Selective (Big Moments Only)" },
+              { value: "balanced", label: "Balanced (Default)" },
+              { value: "lively", label: "Lively (Show Most Thoughts)" },
+            ]}
+            onChange={(value) =>
+              ctx.stores.prefs.update((draft) => {
+                draft.traceFrequency = value;
               })
             }
           />

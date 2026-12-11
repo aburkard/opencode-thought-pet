@@ -361,6 +361,16 @@
   background: var(--v2-border-border-muted, rgba(255, 255, 255, 0.1));
 }
 
+.tp-menu-header {
+  padding: 4px 10px 2px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--v2-text-text-muted, #8e94a4);
+  user-select: none;
+}
+
 /* ============ SETTINGS GALLERY ============ */
 .tp-audition-bar {
   display: flex;

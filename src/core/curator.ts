@@ -1,5 +1,5 @@
 import { getCharacter, type CharacterDefinition } from "./characters.js";
-import type { BubbleMode, MoodId, PetId } from "./types.js";
+import type { BubbleMode, MoodId, PetId, TraceFrequency } from "./types.js";
 
 export interface ModelRefInput {
   readonly providerID: string;
@@ -54,6 +54,34 @@ const VALID_CURATED_MOODS: ReadonlySet<string> = new Set<CuratedMood>([
  */
 export const PROMPT_SNIPPET_TARGET = 165;
 export const HARD_SNIPPET_CAP = 285;
+
+export interface CuratorCadence {
+  readonly minIntervalMs: number;
+  readonly minStreamChars: number;
+  readonly minEndChars: number;
+  readonly pendingUnreadChars: number;
+}
+
+export const CURATOR_CADENCE: Readonly<Record<TraceFrequency, CuratorCadence>> = {
+  selective: {
+    minIntervalMs: 4200,
+    minStreamChars: 160,
+    minEndChars: 55,
+    pendingUnreadChars: 180,
+  },
+  balanced: {
+    minIntervalMs: 2800,
+    minStreamChars: 110,
+    minEndChars: 35,
+    pendingUnreadChars: 120,
+  },
+  lively: {
+    minIntervalMs: 1600,
+    minStreamChars: 75,
+    minEndChars: 24,
+    pendingUnreadChars: 70,
+  },
+};
 
 export const SAFE_CHEAP_FALLBACKS: readonly ModelRefInput[] = [
   { providerID: "google", id: "gemini-3.5-flash-lite", variant: "minimal" },
@@ -289,30 +317,45 @@ export function buildCuratorPrompt(input: {
   readonly excerpt: string;
   readonly charId: PetId;
   readonly mode: BubbleMode;
+  readonly frequency?: TraceFrequency;
   readonly alreadyShown?: readonly string[];
   readonly customPets?: readonly CharacterDefinition[];
 }): string {
   const includeRoast = input.mode === "hybrid" || input.mode === "roast";
+  const frequency: TraceFrequency = input.frequency ?? "balanced";
   const char = getCharacter(input.charId, input.customPets);
 
-  const moodList = "hyped|eureka|double-take|spiral|detective|frustrated|smug-relief";
+  const moodList =
+    frequency === "lively"
+      ? "hyped|eureka|double-take|spiral|detective|frustrated|smug-relief|thinking"
+      : "hyped|eureka|double-take|spiral|detective|frustrated|smug-relief";
   const snippetSpec = `EXACT complete verbatim sentence copied word-for-word from the trace (20-${PROMPT_SNIPPET_TARGET} chars, MUST end at a real sentence ending, NEVER end with '...' or cut mid-phrase)`;
   const schema = includeRoast
     ? `{"interesting":true,"mood":"${moodList}","snippet":"${snippetSpec}","roast":"one sharp <=85-char reaction in character voice"}`
     : `{"interesting":true,"mood":"${moodList}","snippet":"${snippetSpec}"}`;
 
+  const sensitivityRule =
+    frequency === "selective"
+      ? 'HIGH BAR (SELECTIVE MODE): Return {"interesting":false} for ordinary debugging narration, routine plans, or mild observations. ONLY return interesting:true for genuine bursts of excitement, funny or vivid personality, dramatic breakthroughs, or real spirals!'
+      : frequency === "lively"
+        ? 'LIVELY PLAY-BY-PLAY MODE: Be generous and surface the best line from MOST thinking blocks! Return interesting:true whenever the model has an insight, notices a detail, forms a plan, weighs options, pivots, explains why it is acting, investigates a clue, or shows any personality, curiosity, caution, or satisfaction — even during routine coding/debugging. Use mood "thinking" or "detective" if it is an interesting analytical thought without big drama. Only return {"interesting":false} if the excerpt is totally trivial empty filler (like just "Checking file." with nothing else).'
+        : 'SKIP PURELY DRY PROCEDURAL NARRATION: Return {"interesting":false} ONLY when the entire excerpt is bland, robotic status reporting with zero feeling, realization, or personality (e.g., "I am checking git status", "I am running pytest on the deployment tests", "I am verifying src/index.ts", "I am wrapping up with a quick quality pass"). If there IS a human spark, excitement, admiration, surprise, realization, or humor, return interesting:true!';
+
   const lines = [
     "You are a sharp, fun personality editor watching an AI coding model's private thinking trace (especially Gemini 4 Neon, famous for its 'golden retriever / gifted kid on happy pills' energy, celebrating wins, admiring clean code, sudden realizations, concerned-alien formality, and melodramatic spirals).",
-    "Pick out ANY moment where genuine personality, emotion, enthusiasm, surprise, relief, humor, self-doubt, or a satisfying breakthrough peeks through — even in a short summary thought:",
+    "Pick out moments where genuine personality, emotion, enthusiasm, surprise, relief, humor, self-doubt, or a satisfying insight/breakthrough peeks through:",
     "- hyped: Golden-retriever enthusiasm, celebrating a merge/win, admiring clean architecture, feeling thrilled/excited/liberated/empowered/captivated/astounded, praising the user or another model, feeling like it 'struck gold', or ready to make 'bold choices'.",
     "- eureka: Real breakthroughs, 'Aha!', spotting the root cause of a bug ('Spotting that changed everything', 'Finally spotted why...'), stumbling upon something fascinating, or cracking a tricky puzzle.",
     "- double-take: Sudden catches, realizations, near-misses, or pivots ('Wait a second...', 'I just realized my mock used...', 'Without doing X I would break...').",
     "- spiral: Self-doubt, overthinking loops, catching a blunder, or Victorian self-flagellation ('Oh no', 'I messed up', 'monument to hubris').",
-    "- detective: Suspicious sleuthing or amusingly intense/formal phrasing ('aggressively auditing', 'guarantee absolute integrity', 'weirdly specific', 'keeping safety protocols top of mind').",
+    "- detective: Suspicious sleuthing, close investigation, or amusingly intense/formal phrasing ('aggressively auditing', 'guarantee absolute integrity', 'weirdly specific', 'keeping safety protocols top of mind').",
     "- frustrated: Exasperation at stubborn tests, flaky tools, or repeated errors.",
     "- smug-relief: Warm relief, quiet pride, or satisfaction after a clean win or fix.",
-    'SKIP PURELY DRY PROCEDURAL NARRATION: Return {"interesting":false} ONLY when the entire excerpt is bland, robotic status reporting with zero feeling, realization, or personality (e.g., "I am checking git status", "I am running pytest on the deployment tests", "I am verifying src/index.ts", "I am wrapping up with a quick quality pass"). If there IS a human spark, excitement, admiration, surprise, realization, or humor, return interesting:true!',
-    `SNIPPET RULES: Copy ONE complete sentence (or two short punchy sentences) VERBATIM from the trace, targeting 20–${PROMPT_SNIPPET_TARGET} characters (up to ${HARD_SNIPPET_CAP} chars if one vivid sentence is slightly longer). Pick the most emotional, funny, or expressive sentence — NOT a dry filename list or lowercase fragment like "realizing that...". Never truncate with "..." or cut off mid-sentence!`,
+    ...(frequency === "lively"
+      ? ["- thinking: Thoughtful planning, weighing tradeoffs, or a crisp play-by-play realization about what to do next."]
+      : []),
+    sensitivityRule,
+    `SNIPPET RULES: Copy ONE complete sentence (or two short punchy sentences) VERBATIM from the trace, targeting 20–${PROMPT_SNIPPET_TARGET} characters (up to ${HARD_SNIPPET_CAP} chars if one vivid sentence is slightly longer). Pick the most emotional, funny, or insightful sentence — NOT a dry filename list or lowercase fragment like "realizing that...". Never truncate with "..." or cut off mid-sentence!`,
   ];
 
   if (includeRoast) {
@@ -460,17 +503,17 @@ export class TraceCurator {
   private lastRequestAt = 0;
   private activeController: AbortController | null = null;
   private readonly unavailableUntil = new Map<string, number>();
-  private readonly minIntervalMs: number;
-  private readonly minStreamChars: number;
-  private readonly minEndChars: number;
+  private readonly minIntervalMs?: number;
+  private readonly minStreamChars?: number;
+  private readonly minEndChars?: number;
   private readonly timeoutMs: number;
   private readonly coldBootRetryDelaysMs: readonly number[];
   private readonly now: () => number;
 
   constructor(options: TraceCuratorOptions = {}) {
-    this.minIntervalMs = options.minIntervalMs ?? 3200;
-    this.minStreamChars = options.minStreamChars ?? 120;
-    this.minEndChars = options.minEndChars ?? 35;
+    this.minIntervalMs = options.minIntervalMs;
+    this.minStreamChars = options.minStreamChars;
+    this.minEndChars = options.minEndChars;
     this.timeoutMs = options.timeoutMs ?? 7000;
     this.coldBootRetryDelaysMs = options.coldBootRetryDelaysMs ?? [350, 750];
     this.now = options.now ?? (() => Date.now());
@@ -480,12 +523,16 @@ export class TraceCurator {
     return this.activeController !== null;
   }
 
-  canScan(newChars: number, isFinal: boolean): boolean {
+  canScan(newChars: number, isFinal: boolean, frequency: TraceFrequency = "balanced"): boolean {
+    const cadence = CURATOR_CADENCE[frequency] ?? CURATOR_CADENCE.balanced;
+    const minEnd = this.minEndChars ?? cadence.minEndChars;
+    const minStream = this.minStreamChars ?? cadence.minStreamChars;
+    const minInterval = this.minIntervalMs ?? cadence.minIntervalMs;
     if (isFinal) {
-      return newChars >= this.minEndChars;
+      return newChars >= minEnd;
     }
-    if (newChars < this.minStreamChars) return false;
-    return this.now() - this.lastRequestAt >= this.minIntervalMs;
+    if (newChars < minStream) return false;
+    return this.now() - this.lastRequestAt >= minInterval;
   }
 
   cancel(): void {
@@ -537,6 +584,7 @@ export class TraceCurator {
     readonly excerpt: string;
     readonly charId: PetId;
     readonly mode: BubbleMode;
+    readonly frequency?: TraceFrequency;
     readonly modelSpec: string;
     readonly dynamicFallbacks?: readonly ModelRefInput[];
     readonly allowExpensive?: boolean;
@@ -547,7 +595,8 @@ export class TraceCurator {
   }): Promise<CurationResult> {
     if (input.mode === "off") return { interesting: false };
     const isFinal = Boolean(input.isFinal);
-    if (!this.canScan(input.excerpt.trim().length, isFinal)) {
+    const frequency: TraceFrequency = input.frequency ?? "balanced";
+    if (!this.canScan(input.excerpt.trim().length, isFinal, frequency)) {
       return { interesting: false };
     }
     // Never abort a still-running curator call from a racing delta/final event;
@@ -574,6 +623,7 @@ export class TraceCurator {
         excerpt: promptExcerpt,
         charId: input.charId,
         mode: input.mode,
+        frequency,
         alreadyShown: input.alreadyShown,
         customPets: input.customPets,
       });

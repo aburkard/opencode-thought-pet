@@ -5,6 +5,7 @@ import {
   BUBBLE_MODES,
   DEFAULT_PREFS,
   PET_SIZES,
+  TRACE_FREQUENCIES,
 } from "../core/types.js";
 import petIcon from "./icons/pet.svg?raw";
 
@@ -19,6 +20,7 @@ export const definition = Plugin.define({
         enabled: Schema.Boolean,
         character: Schema.String,
         bubbleMode: Schema.Literals([...BUBBLE_MODES]),
+        traceFrequency: Schema.optional(Schema.Literals([...TRACE_FREQUENCIES])),
         bubbleFont: Schema.optional(Schema.Literals([...BUBBLE_FONTS])),
         liveAiQuips: Schema.Boolean,
         commentaryModel: Schema.String,
@@ -68,11 +70,14 @@ export const definition = Plugin.define({
         "Floats a draggable companion over OpenCode Desktop that reacts in real time to streaming thinking traces.",
       "settings.bubbleMode.title": "Speech bubble mode",
       "settings.bubbleMode.description":
-        "Trace Highlights surfaces only genuinely funny or dramatic verbatim snippets picked out of the thinking trace (stays quiet when the trace is boring).",
+        "Trace Highlights surfaces verbatim snippets picked out of the thinking trace (stays quiet when the trace is boring).",
+      "settings.traceFrequency.title": "Trace highlight frequency",
+      "settings.traceFrequency.description":
+        "Controls how eager the curator is to pop up speech bubbles: Selective (only big moments), Balanced (default), or Lively (show most thoughts).",
       "settings.bubbleFont.title": "Speech bubble font",
       "settings.bubbleFont.description":
         "Choose a playful comic word-balloon font, soft rounded lettering, noir typewriter, retro mono, or OpenCode's default UI font.",
-      "settings.liveAiQuips.title": "Cheap LLM trace curator (Flash-Lite)",
+      "settings.liveAiQuips.title": "LLM trace curator",
       "settings.liveAiQuips.description":
         "Streams thinking-trace chunks through a fast cheap model to pick out the actually interesting verbatim snippets (and stay silent on dry file-reading). When off, falls back to local regex triggers.",
       "settings.commentaryModel.title": "Curator model",

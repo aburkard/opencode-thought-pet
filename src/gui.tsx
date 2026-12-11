@@ -30,6 +30,7 @@ import {
   type BubbleMode,
   type MoodId,
   type PetId,
+  type TraceFrequency,
 } from "./core/types.js";
 import { CustomPetsIpc } from "./gui/contract.js";
 import { definition } from "./gui/definition.js";
@@ -407,6 +408,22 @@ export default Plugin.define({
       });
     };
 
+    const setTraceFrequency = (freq: TraceFrequency) => {
+      ctx.stores.prefs.update((draft) => {
+        draft.traceFrequency = freq;
+      });
+      const label =
+        freq === "lively"
+          ? "Lively (show most thoughts)"
+          : freq === "selective"
+            ? "Selective (big moments only)"
+            : "Balanced";
+      ctx.toast.show({
+        title: `Thought Pet frequency: ${label}`,
+        duration: 2200,
+      });
+    };
+
     const openPicker = async () => {
       const cast = allCharacters(customDefs());
       const picked = await ctx.dialogs.select<PetId | "__hide__" | "__create__">({
@@ -511,6 +528,12 @@ export default Plugin.define({
             title: ctx.t("settings.bubbleMode.title"),
             description: ctx.t("settings.bubbleMode.description"),
             keywords: "speech bubble verbatim roast hybrid commentary quiet font",
+          },
+          {
+            id: "traceFrequency",
+            title: ctx.t("settings.traceFrequency.title"),
+            description: ctx.t("settings.traceFrequency.description"),
+            keywords: "frequency lively chatty selective balanced aggressive traces",
           },
           {
             id: "commentaryModel",
@@ -626,6 +649,18 @@ export default Plugin.define({
           }
           if (arg === "quiet" || arg === "mute" || arg === "nobubble") {
             setBubbleMode("off");
+            return;
+          }
+          if (arg === "lively" || arg === "chatty" || arg === "aggressive" || arg === "more") {
+            setTraceFrequency("lively");
+            return;
+          }
+          if (arg === "balanced" || arg === "normal") {
+            setTraceFrequency("balanced");
+            return;
+          }
+          if (arg === "selective" || arg === "chill" || arg === "less") {
+            setTraceFrequency("selective");
             return;
           }
           const matched = resolveCharacterQuery(arg, customDefs());

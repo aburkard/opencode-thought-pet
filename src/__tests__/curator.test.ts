@@ -304,4 +304,30 @@ describe("TraceCurator", () => {
       "I am thrilled to spot the exact moment the outgoing bundle executed its scope finalizer one last time in the logs as OpenCode successfully swapped it out for our new handoff bundle, confirming the transition sequence is operating precisely as engineered.";
     expect(verifyVerbatimSnippet(trace, trace)).toBe(trace);
   });
+
+  it("adapts cadence and prompt guidance across selective, balanced, and lively frequencies", () => {
+    let clock = 5000;
+    const curator = new TraceCurator({ now: () => clock });
+
+    // Lively scans shorter streaming chunks (75+ chars) while selective waits for 160+ chars.
+    expect(curator.canScan(90, false, "lively")).toBe(true);
+    expect(curator.canScan(90, false, "balanced")).toBe(false);
+    expect(curator.canScan(90, false, "selective")).toBe(false);
+    expect(curator.canScan(180, false, "selective")).toBe(true);
+
+    const livelyPrompt = buildCuratorPrompt({
+      excerpt: "Checking the retry handler.",
+      charId: "goldie",
+      mode: "verbatim",
+      frequency: "lively",
+    });
+    const selectivePrompt = buildCuratorPrompt({
+      excerpt: "Checking the retry handler.",
+      charId: "goldie",
+      mode: "verbatim",
+      frequency: "selective",
+    });
+    expect(livelyPrompt).toContain("LIVELY PLAY-BY-PLAY MODE");
+    expect(selectivePrompt).toContain("SELECTIVE MODE");
+  });
 });

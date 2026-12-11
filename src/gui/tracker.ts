@@ -2,6 +2,7 @@ import type { SetupContext } from "@opencode/plugin/gui";
 import { createEffect, createSignal, onCleanup } from "solid-js";
 import { pickCharacterQuip, type CharacterDefinition } from "../core/characters.js";
 import {
+  CURATOR_CADENCE,
   TraceCurator,
   findLastCompleteSentenceEnd,
   type ModelRefInput,
@@ -75,9 +76,6 @@ export function createEmotionTracker(
   const [tick, setTick] = createSignal(0);
   const [demoState, setDemoState] = createSignal<EmotionState | null>(null);
   const curator = new TraceCurator({
-    minIntervalMs: 3200,
-    minStreamChars: 120,
-    minEndChars: 35,
     timeoutMs: 7000,
   });
 
@@ -127,6 +125,8 @@ export function createEmotionTracker(
     if (!server) return;
 
     const cursor = getCursor(key);
+    const frequency = p.traceFrequency ?? "balanced";
+    const cadence = CURATOR_CADENCE[frequency] ?? CURATOR_CADENCE.balanced;
     const blockAtCall = explicitBlockId ?? cursor.blockId;
     const isCurrentBlock = blockAtCall === cursor.blockId;
 
@@ -134,7 +134,7 @@ export function createEmotionTracker(
     // For streaming deltas, leave `scannedUpTo` untouched so accumulated text is scanned next;
     // for `reasoning.ended`, queue one trailing final pass once the in-flight call finishes.
     if (curator.isBusy) {
-      if (isFinal && full.trim().length >= 35) {
+      if (isFinal && full.trim().length >= cadence.minEndChars) {
         cursor.pendingFinal = { serverId, full, turnId: cursor.turnId, blockId: blockAtCall };
       }
       return;
@@ -147,7 +147,7 @@ export function createEmotionTracker(
     if (scanEnd <= alreadyScanned) return;
 
     const uncuratedLen = scanEnd - alreadyScanned;
-    if (!curator.canScan(uncuratedLen, isFinal)) return;
+    if (!curator.canScan(uncuratedLen, isFinal, frequency)) return;
 
     // On final scans of normal-length thoughts, give the curator the whole thought so an
     // exciting opening line isn't sliced away.
@@ -182,6 +182,7 @@ export function createEmotionTracker(
         excerpt,
         charId: p.character,
         mode: p.bubbleMode,
+        frequency,
         modelSpec: p.commentaryModel,
         dynamicFallbacks: recommendedModels(),
         allowExpensive: Boolean(p.allowExpensiveCurator),
@@ -220,9 +221,11 @@ export function createEmotionTracker(
         const queued = latestCursor.pendingFinal;
         latestCursor.pendingFinal = null;
         if (queued && queued.turnId === turnAtRequest) {
+          const latestFreq = prefs().traceFrequency ?? "balanced";
+          const latestCadence = CURATOR_CADENCE[latestFreq] ?? CURATOR_CADENCE.balanced;
           const sameBlock = queued.blockId === latestCursor.blockId;
           const unread = sameBlock ? queued.full.length - latestCursor.scannedUpTo : queued.full.length;
-          if (!res.interesting || unread >= 120) {
+          if (!res.interesting || unread >= latestCadence.pendingUnreadChars) {
             if (!res.interesting && sameBlock && queued.full.length <= 1600) {
               latestCursor.scannedUpTo = 0;
             }

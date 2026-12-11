@@ -32,6 +32,9 @@ export type MoodId = (typeof MOOD_IDS)[number];
 export const BUBBLE_MODES = ["verbatim", "hybrid", "roast", "off"] as const;
 export type BubbleMode = (typeof BUBBLE_MODES)[number];
 
+export const TRACE_FREQUENCIES = ["selective", "balanced", "lively"] as const;
+export type TraceFrequency = (typeof TRACE_FREQUENCIES)[number];
+
 export const BUBBLE_FONTS = [
   "comic",
   "rounded",
@@ -58,6 +61,7 @@ export interface PetPrefs {
   enabled: boolean;
   character: PetId;
   bubbleMode: BubbleMode;
+  traceFrequency?: TraceFrequency;
   bubbleFont?: BubbleFont;
   liveAiQuips: boolean;
   commentaryModel: string;
@@ -76,6 +80,7 @@ export const DEFAULT_PREFS: PetPrefs = {
   enabled: true,
   character: "goldie",
   bubbleMode: "verbatim",
+  traceFrequency: "balanced",
   bubbleFont: "comic",
   liveAiQuips: true,
   commentaryModel: DEFAULT_CURATOR_MODEL,
