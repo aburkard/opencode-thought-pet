@@ -6,6 +6,7 @@ import {
   isCheapCuratorModel,
   parseCuratorResponse,
   parseModelRef,
+  prepareExcerptWindow,
   verifyVerbatimSnippet,
 } from "../core/curator.js";
 
@@ -214,5 +215,87 @@ describe("TraceCurator", () => {
       providerID: "google",
       id: "gemini-3.5-flash-lite",
     });
+  });
+
+  it("recovers from OpenCode cold-boot 404 storms without blacklisting all models", async () => {
+    const curator = new TraceCurator({
+      coldBootRetryDelaysMs: [0, 0],
+    });
+    const notFoundErr = Object.assign(new Error("Model not found"), {
+      _tag: "ModelNotFoundError",
+    });
+
+    // Both default candidates fail during cold boot, then retry succeeds once providers finish loading.
+    const generateText = vi
+      .fn()
+      .mockRejectedValueOnce(notFoundErr)
+      .mockRejectedValueOnce(notFoundErr)
+      .mockResolvedValueOnce({
+        text: '{"interesting":true,"mood":"hyped","snippet":"It feels like I\'ve struck gold."}',
+      });
+
+    const res = await curator.curate({
+      generator: { generateText },
+      excerpt: "I'm incredibly excited about this deep dive! It feels like I've struck gold.",
+      charId: "goldie",
+      mode: "verbatim",
+      modelSpec: "google/gemini-3.5-flash-lite",
+      isFinal: true,
+    });
+
+    expect(res.interesting).toBe(true);
+    if (res.interesting) {
+      expect(res.snippet).toBe("It feels like I've struck gold.");
+    }
+    // Primary model must NOT remain blacklisted after cold-boot recovery.
+    expect(curator.resolveCandidates("google/gemini-3.5-flash-lite")[0]).toEqual({
+      providerID: "google",
+      id: "gemini-3.5-flash-lite",
+    });
+  });
+
+  it("falls through on provider auth/502 errors and preserves long-trace openings", async () => {
+    const curator = new TraceCurator({ coldBootRetryDelaysMs: [0] });
+    const expiredErr = Object.assign(new Error("This API key has expired (502)"), {
+      _tag: "ProviderRequestError",
+    });
+
+    const generateText = vi
+      .fn()
+      .mockRejectedValueOnce(expiredErr)
+      .mockResolvedValueOnce({
+        text: '{"interesting":true,"mood":"hyped","snippet":"I\'m incredibly excited! It feels like I\'ve struck gold!"}',
+      });
+
+    const longTrace =
+      "I'm incredibly excited! It feels like I've struck gold! " +
+      "Checking details across files. ".repeat(80) +
+      "Finished checking.";
+
+    const windowed = prepareExcerptWindow(longTrace);
+    expect(windowed).toContain("It feels like I've struck gold!");
+    expect(windowed).toContain("Finished checking.");
+
+    const res = await curator.curate({
+      generator: { generateText },
+      excerpt: longTrace,
+      charId: "goldie",
+      mode: "verbatim",
+      modelSpec: "opencode-go/gpt-6-luna",
+      isFinal: true,
+    });
+
+    expect(res.interesting).toBe(true);
+    expect(generateText).toHaveBeenCalledTimes(2);
+    expect(generateText.mock.calls[1]?.[0].model).toEqual({
+      providerID: "google",
+      id: "gemini-3.5-flash-lite",
+    });
+  });
+
+  it("accepts vivid complete sentences up to 285 chars without dropping them", () => {
+    const trace =
+      "I am thrilled to spot the exact moment the outgoing bundle executed its scope finalizer one last time in the logs as OpenCode successfully swapped it out for our new handoff bundle, confirming the transition sequence is operating precisely as engineered.";
+    expect(verifyVerbatimSnippet(trace, trace)).toBe(trace);
   });
 });

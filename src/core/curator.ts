@@ -51,8 +51,8 @@ const VALID_CURATED_MOODS: ReadonlySet<string> = new Set<CuratedMood>([
  * safety cap ~35% extra headroom (`HARD_SNIPPET_CAP`) so complete sentences never get
  * awkwardly truncated with a trailing "…" right before the payoff.
  */
-export const PROMPT_SNIPPET_TARGET = 155;
-export const HARD_SNIPPET_CAP = 215;
+export const PROMPT_SNIPPET_TARGET = 165;
+export const HARD_SNIPPET_CAP = 285;
 
 export const SAFE_CHEAP_FALLBACKS: readonly ModelRefInput[] = [
   { providerID: "google", id: "gemini-3.5-flash-lite" },
@@ -301,17 +301,17 @@ export function buildCuratorPrompt(input: {
     : `{"interesting":true,"mood":"${moodList}","snippet":"${snippetSpec}"}`;
 
   const lines = [
-    "You are a sharp comedy/personality editor watching an AI coding model's private thinking trace (especially Gemini 4 Neon, famous for its 'golden retriever / gifted kid on happy pills' energy, dramatic breakthroughs, concerned-alien formality, and melodramatic spirals).",
-    "Pick out moments where genuine personality, emotion, humor, wonder, or drama peeks through:",
-    "- hyped: Golden-retriever euphoria, gushing excitement, feeling 'liberated', 'empowered', 'captivated', 'astounded', 'thrilled', praising the user or even praising another AI model, ready to make 'bold choices'!",
-    "- eureka: Real lightbulb breakthroughs, spotting a sneaky bug, cracking a tricky puzzle.",
-    "- double-take: Sudden catches, near-misses, or pivots ('Wait a second...', 'Without doing X I would drastically break/inflate...').",
-    "- spiral: Self-doubt, overthinking loops, or Victorian self-flagellation ('Oh no', 'I messed up', 'monument to hubris').",
-    "- detective: Suspicious sleuthing or amusingly intense/concerned-alien phrasing ('aggressively auditing', 'guarantee absolute integrity', 'weirdly specific').",
-    "- frustrated: Exasperation at stubborn tests, mocks, or errors.",
-    "- smug-relief: Warm relief or quiet pride after a clean win.",
-    'BE STRICT ON BORING TECH SUMMARY: Return {"interesting":false} for dry procedural narration or plain code-logic statements ("Let me read file X", "I am compiling data", "realizing that matching foo against bar prevents retries", "I am now saving JSON and CSV"). Only say interesting:true when the model actually expresses feeling, excitement, humor, surprise, doubt, or vivid personality!',
-    `SNIPPET RULES: Copy ONE complete sentence (or two very short punchy sentences) VERBATIM from the trace, targeting 20–${PROMPT_SNIPPET_TARGET} characters. Pick the most emotional/funny sentence — NOT a dry technical clause or filename list. Never start with a lowercase fragment like "realizing that...". Never truncate with "..." or cut off before the punchline!`,
+    "You are a sharp, fun personality editor watching an AI coding model's private thinking trace (especially Gemini 4 Neon, famous for its 'golden retriever / gifted kid on happy pills' energy, celebrating wins, admiring clean code, sudden realizations, concerned-alien formality, and melodramatic spirals).",
+    "Pick out ANY moment where genuine personality, emotion, enthusiasm, surprise, relief, humor, self-doubt, or a satisfying breakthrough peeks through — even in a short summary thought:",
+    "- hyped: Golden-retriever enthusiasm, celebrating a merge/win, admiring clean architecture, feeling thrilled/excited/liberated/empowered/captivated/astounded, praising the user or another model, feeling like it 'struck gold', or ready to make 'bold choices'.",
+    "- eureka: Real breakthroughs, 'Aha!', spotting the root cause of a bug ('Spotting that changed everything', 'Finally spotted why...'), stumbling upon something fascinating, or cracking a tricky puzzle.",
+    "- double-take: Sudden catches, realizations, near-misses, or pivots ('Wait a second...', 'I just realized my mock used...', 'Without doing X I would break...').",
+    "- spiral: Self-doubt, overthinking loops, catching a blunder, or Victorian self-flagellation ('Oh no', 'I messed up', 'monument to hubris').",
+    "- detective: Suspicious sleuthing or amusingly intense/formal phrasing ('aggressively auditing', 'guarantee absolute integrity', 'weirdly specific', 'keeping safety protocols top of mind').",
+    "- frustrated: Exasperation at stubborn tests, flaky tools, or repeated errors.",
+    "- smug-relief: Warm relief, quiet pride, or satisfaction after a clean win or fix.",
+    'SKIP PURELY DRY PROCEDURAL NARRATION: Return {"interesting":false} ONLY when the entire excerpt is bland, robotic status reporting with zero feeling, realization, or personality (e.g., "I am checking git status", "I am running pytest on the deployment tests", "I am verifying src/index.ts", "I am wrapping up with a quick quality pass"). If there IS a human spark, excitement, admiration, surprise, realization, or humor, return interesting:true!',
+    `SNIPPET RULES: Copy ONE complete sentence (or two short punchy sentences) VERBATIM from the trace, targeting 20–${PROMPT_SNIPPET_TARGET} characters (up to ${HARD_SNIPPET_CAP} chars if one vivid sentence is slightly longer). Pick the most emotional, funny, or expressive sentence — NOT a dry filename list or lowercase fragment like "realizing that...". Never truncate with "..." or cut off mid-sentence!`,
   ];
 
   if (includeRoast) {
@@ -380,12 +380,70 @@ export function parseCuratorResponse(raw: string, sourceTrace: string): Curation
   };
 }
 
+function isAbortError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const record = err as Record<string, unknown>;
+  const name = String(record.name ?? "");
+  const tag = String(record._tag ?? "");
+  return name === "AbortError" || tag === "AbortError";
+}
+
 function isModelNotFound(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
   const record = err as Record<string, unknown>;
   const tag = String(record._tag ?? record.name ?? "");
   const msg = String(record.message ?? "");
-  return tag.includes("ModelNotFound") || /model not found/i.test(msg);
+  return (
+    tag.includes("ModelNotFound") ||
+    tag.includes("ProviderNotFound") ||
+    /model not found|provider not found/i.test(msg)
+  );
+}
+
+function isFallthroughModelError(err: unknown): boolean {
+  if (isAbortError(err)) return false;
+  if (isModelNotFound(err)) return true;
+  if (!err || typeof err !== "object") return false;
+  const record = err as Record<string, unknown>;
+  const tag = String(record._tag ?? record.name ?? "");
+  const msg = String(record.message ?? "");
+  return (
+    tag.includes("ProviderRequestError") ||
+    tag.includes("UnsupportedModel") ||
+    tag.includes("Unauthorized") ||
+    /api key|expired|unauthorized|unsupported|502|503/i.test(msg)
+  );
+}
+
+function sleepAbortable(ms: number, signal: AbortSignal): Promise<boolean> {
+  if (ms <= 0) return Promise.resolve(!signal.aborted);
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve(false);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve(true);
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/**
+ * Keep both the opening punchline (where Gemini 4 Neon often expresses excitement/realizations)
+ * and the latest tail when a reasoning block is very long.
+ */
+export function prepareExcerptWindow(excerpt: string, maxChars = 1400): string {
+  const trimmed = excerpt.trim();
+  if (trimmed.length <= maxChars) return trimmed;
+  const headLen = Math.floor(maxChars * 0.46);
+  const tailLen = maxChars - headLen - 5;
+  return `${trimmed.slice(0, headLen).trimEnd()}\n...\n${trimmed.slice(-tailLen).trimStart()}`;
 }
 
 export interface TraceCuratorOptions {
@@ -393,6 +451,7 @@ export interface TraceCuratorOptions {
   readonly minStreamChars?: number;
   readonly minEndChars?: number;
   readonly timeoutMs?: number;
+  readonly coldBootRetryDelaysMs?: readonly number[];
   readonly now?: () => number;
 }
 
@@ -404,6 +463,7 @@ export class TraceCurator {
   private readonly minStreamChars: number;
   private readonly minEndChars: number;
   private readonly timeoutMs: number;
+  private readonly coldBootRetryDelaysMs: readonly number[];
   private readonly now: () => number;
 
   constructor(options: TraceCuratorOptions = {}) {
@@ -411,7 +471,12 @@ export class TraceCurator {
     this.minStreamChars = options.minStreamChars ?? 120;
     this.minEndChars = options.minEndChars ?? 35;
     this.timeoutMs = options.timeoutMs ?? 7000;
+    this.coldBootRetryDelaysMs = options.coldBootRetryDelaysMs ?? [350, 750];
     this.now = options.now ?? (() => Date.now());
+  }
+
+  get isBusy(): boolean {
+    return this.activeController !== null;
   }
 
   canScan(newChars: number, isFinal: boolean): boolean {
@@ -481,6 +546,11 @@ export class TraceCurator {
     if (!this.canScan(input.excerpt.trim().length, isFinal)) {
       return { interesting: false };
     }
+    // Never abort a still-running curator call from a racing delta/final event;
+    // the tracker queues a trailing final pass if needed once this call finishes.
+    if (this.activeController) {
+      return { interesting: false };
+    }
 
     const candidates = this.resolveCandidates(input.modelSpec, {
       dynamicFallbacks: input.dynamicFallbacks,
@@ -488,23 +558,27 @@ export class TraceCurator {
     });
     if (candidates.length === 0) return { interesting: false };
 
-    this.cancel();
     const controller = new AbortController();
     this.activeController = controller;
     this.lastRequestAt = this.now();
 
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
+      const promptExcerpt = prepareExcerptWindow(input.excerpt);
       const prompt = buildCuratorPrompt({
-        excerpt: input.excerpt.slice(-700),
+        excerpt: promptExcerpt,
         charId: input.charId,
         mode: input.mode,
         alreadyShown: input.alreadyShown,
         customPets: input.customPets,
       });
 
+      const failedKeys: string[] = [];
+      let notFoundCount = 0;
+
       for (const model of candidates) {
         if (controller.signal.aborted) return { interesting: false };
+        const key = `${model.providerID}/${model.id}`;
         try {
           const res = await input.generator.generateText({
             prompt,
@@ -514,16 +588,49 @@ export class TraceCurator {
           if (controller.signal.aborted) return { interesting: false };
           return parseCuratorResponse(res.text, input.excerpt);
         } catch (err) {
-          if (isModelNotFound(err)) {
-            this.unavailableUntil.set(
-              `${model.providerID}/${model.id}`,
-              this.now() + UNAVAILABLE_TTL_MS,
-            );
+          if (controller.signal.aborted || isAbortError(err)) {
+            return { interesting: false };
+          }
+          if (isFallthroughModelError(err)) {
+            if (isModelNotFound(err)) notFoundCount++;
+            failedKeys.push(key);
+            this.unavailableUntil.set(key, this.now() + UNAVAILABLE_TTL_MS);
             continue;
           }
           return { interesting: false };
         }
       }
+
+      // OpenCode evicts idle location services every ~15 minutes; the first generate.text call
+      // after eviction can boot the location and hit a ~150-600ms window where every model
+      // returns 404 before providers finish initializing. Don't poison the cache — pause briefly
+      // and retry candidate #1 once or twice until providers finish loading!
+      if (notFoundCount > 0 && notFoundCount === candidates.length) {
+        for (const key of failedKeys) {
+          this.unavailableUntil.delete(key);
+        }
+        const primaryCandidate = candidates[0];
+        if (primaryCandidate) {
+          for (const delayMs of this.coldBootRetryDelaysMs) {
+            const okToRetry = await sleepAbortable(delayMs, controller.signal);
+            if (!okToRetry || controller.signal.aborted) break;
+            try {
+              const res = await input.generator.generateText({
+                prompt,
+                model: primaryCandidate,
+                signal: controller.signal,
+              });
+              if (!controller.signal.aborted) {
+                return parseCuratorResponse(res.text, input.excerpt);
+              }
+            } catch (err) {
+              if (controller.signal.aborted || isAbortError(err)) break;
+              if (!isModelNotFound(err)) break;
+            }
+          }
+        }
+      }
+
       return { interesting: false };
     } catch {
       return { interesting: false };

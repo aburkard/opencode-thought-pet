@@ -23,10 +23,19 @@ import type { definition } from "./definition.js";
 const IDLE_DECAY_MS = 18_000;
 const MAX_TRACKED_SESSIONS = 64;
 
+interface PendingFinalScan {
+  readonly serverId: string;
+  readonly full: string;
+  readonly turnId: number;
+  readonly blockId: number;
+}
+
 interface SessionCurationCursor {
   scannedUpTo: number;
   shownQuotes: string[];
   turnId: number;
+  blockId: number;
+  pendingFinal: PendingFinalScan | null;
 }
 
 export interface EmotionTracker {
@@ -79,7 +88,7 @@ export function createEmotionTracker(
   const getCursor = (key: string): SessionCurationCursor => {
     let cur = cursors.get(key);
     if (!cur) {
-      cur = { scannedUpTo: 0, shownQuotes: [], turnId: 0 };
+      cur = { scannedUpTo: 0, shownQuotes: [], turnId: 0, blockId: 0, pendingFinal: null };
       cursors.set(key, cur);
     }
     return cur;
@@ -103,8 +112,9 @@ export function createEmotionTracker(
   const maybeCurateTrace = (
     serverId: string,
     key: string,
-    state: EmotionState,
+    full: string,
     isFinal: boolean,
+    explicitBlockId?: number,
   ) => {
     const p = prefs();
     if (!p.enabled || !p.liveAiQuips || p.bubbleMode === "off") return;
@@ -115,23 +125,43 @@ export function createEmotionTracker(
     const server = ctx.servers.get(serverId);
     if (!server) return;
 
-    const full = state.fullReasoningBuffer;
     const cursor = getCursor(key);
+    const blockAtCall = explicitBlockId ?? cursor.blockId;
+    const isCurrentBlock = blockAtCall === cursor.blockId;
+
+    // If a curator call is already in flight, never kill it mid-request.
+    // For streaming deltas, leave `scannedUpTo` untouched so accumulated text is scanned next;
+    // for `reasoning.ended`, queue one trailing final pass once the in-flight call finishes.
+    if (curator.isBusy) {
+      if (isFinal && full.trim().length >= 35) {
+        cursor.pendingFinal = { serverId, full, turnId: cursor.turnId, blockId: blockAtCall };
+      }
+      return;
+    }
 
     // During live streaming, only evaluate up to the last completed sentence boundary so we
     // never feed half-typed sentences that cause trailing "..." cutoffs.
     const scanEnd = isFinal ? full.length : findLastCompleteSentenceEnd(full);
-    if (scanEnd <= cursor.scannedUpTo) return;
+    const alreadyScanned = isCurrentBlock ? cursor.scannedUpTo : 0;
+    if (scanEnd <= alreadyScanned) return;
 
-    const uncuratedLen = scanEnd - cursor.scannedUpTo;
+    const uncuratedLen = scanEnd - alreadyScanned;
     if (!curator.canScan(uncuratedLen, isFinal)) return;
 
-    const windowStart = Math.max(0, cursor.scannedUpTo - 90);
+    // On final scans of normal-length thoughts, give the curator the whole thought so an
+    // exciting opening line isn't sliced away.
+    const windowStart =
+      isFinal && full.length <= 1600
+        ? 0
+        : Math.max(0, alreadyScanned - 90);
     const excerpt = full.slice(windowStart, scanEnd);
     const turnAtRequest = cursor.turnId;
-    cursor.scannedUpTo = scanEnd;
+    if (isCurrentBlock) {
+      cursor.scannedUpTo = scanEnd;
+    }
+    cursor.pendingFinal = null;
 
-    const directory = current.location?.directory ?? current.directory;
+    const directory = current.location?.directory;
     const generator: TextGenerator = {
       generateText: ({ prompt, model, signal }) =>
         server.client.generate.text(
@@ -159,27 +189,44 @@ export function createEmotionTracker(
         isFinal,
       })
       .then((res) => {
-        if (!res.interesting) return;
         const latestCursor = cursors.get(key);
         if (!latestCursor || latestCursor.turnId !== turnAtRequest) return;
-        const latestState = sessions.get(key);
-        if (!latestState) return;
 
-        latestCursor.shownQuotes = [...latestCursor.shownQuotes.slice(-3), res.snippet];
-        const updated = reduceEmotionState(
-          latestState,
-          {
-            type: "curator.highlight",
-            mood: res.mood,
-            snippet: res.snippet,
-            roast: res.roast,
-          },
-          prefs().character,
-          Date.now(),
-          customDefs(),
-        );
-        sessions.set(key, updated);
-        bump();
+        if (res.interesting) {
+          const latestState = sessions.get(key);
+          if (latestState) {
+            latestCursor.shownQuotes = [...latestCursor.shownQuotes.slice(-3), res.snippet];
+            const updated = reduceEmotionState(
+              latestState,
+              {
+                type: "curator.highlight",
+                mood: res.mood,
+                snippet: res.snippet,
+                roast: res.roast,
+              },
+              prefs().character,
+              Date.now(),
+              customDefs(),
+            );
+            sessions.set(key, updated);
+            bump();
+          }
+        }
+
+        // If reasoning.ended arrived while we were busy and nothing interesting surfaced yet
+        // (or there is substantial unread text left), run the queued final pass now.
+        const queued = latestCursor.pendingFinal;
+        latestCursor.pendingFinal = null;
+        if (queued && queued.turnId === turnAtRequest) {
+          const sameBlock = queued.blockId === latestCursor.blockId;
+          const unread = sameBlock ? queued.full.length - latestCursor.scannedUpTo : queued.full.length;
+          if (!res.interesting || unread >= 120) {
+            if (!res.interesting && sameBlock && queued.full.length <= 1600) {
+              latestCursor.scannedUpTo = 0;
+            }
+            maybeCurateTrace(queued.serverId, key, queued.full, true, queued.blockId);
+          }
+        }
       });
   };
 
@@ -192,10 +239,13 @@ export function createEmotionTracker(
     if (signal.type === "execution.started") {
       cursor.scannedUpTo = 0;
       cursor.shownQuotes = [];
+      cursor.pendingFinal = null;
       cursor.turnId += 1;
+      cursor.blockId += 1;
       curator.cancel();
     } else if (signal.type === "reasoning.started") {
       cursor.scannedUpTo = 0;
+      cursor.blockId += 1;
     }
 
     const next = reduceEmotionState(prev, signal, prefs().character, Date.now(), customDefs());
@@ -205,9 +255,9 @@ export function createEmotionTracker(
     }
 
     if (signal.type === "reasoning.delta") {
-      maybeCurateTrace(serverId, key, next, false);
+      maybeCurateTrace(serverId, key, next.fullReasoningBuffer, false);
     } else if (signal.type === "reasoning.ended") {
-      maybeCurateTrace(serverId, key, next, true);
+      maybeCurateTrace(serverId, key, next.fullReasoningBuffer, true);
     }
   };
 
