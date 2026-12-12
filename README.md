@@ -11,7 +11,7 @@ Reasoning models like Gemini 4 Neon have hilarious inner monologues — gushing 
 - **Real thinking-trace highlights, not canned spam:** A cheap background model scans completed thinking sentences and only speaks up when something is genuinely funny, thrilled, surprised, or dramatic — otherwise the pet stays quiet.
 - **Won't burn through your credits:** Automatically picks from the fastest, cheapest models you already have configured in OpenCode (Flash Lite, Luna, Haiku, free models, or local Ollama) and warns before letting you select an expensive flagship model.
 - **Make your own pet from a photo:** Run `/pet create` (or click **+ Create Custom Pet** in Settings) to open a fresh OpenCode session where you can drop in a picture of your dog, cat, or mascot. Save it and it appears live right away.
-- **Stays out of your way:** Drag it anywhere, click to poke, click any bubble to dismiss, or right-click for compact flyout menus.
+- **Stays out of your way (or floats over everything):** Drag it anywhere, click to poke, click any bubble to dismiss, right-click for compact flyout menus, or toggle **Float Above All Windows** (`/pet float`) to keep your pet floating transparently over every app on your screen while OpenCode works in the background.
 
 ## Meet the cast
 
@@ -46,7 +46,7 @@ git -C ~/.config/opencode/plugins/opencode-thought-pet pull
 ## Using it
 
 - **Right-click the pet** for quick flyout menus (Character, Speech mode, Bubble font, Size, Live Demo, Settings, Hide).
-- **Slash commands:** `/pet` opens the picker, or jump straight to `/pet create`, `/pet model`, `/pet demo`, `/pet <character>`, or `/pet hide`.
+- **Slash commands:** `/pet` opens the picker, or jump straight to `/pet create`, `/pet model`, `/pet float`, `/pet lively`, `/pet demo`, `/pet <character>`, or `/pet hide`.
 - **Settings → Thought Pet:** Preview every character across moods, pick a bubble font, choose your curator model from a searchable list with fast/cheap picks at the top, or open your custom pets folder (`~/.config/opencode/thought-pet/pets/`).
 
 ## Developing

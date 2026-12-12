@@ -30,8 +30,11 @@ export const definition = Plugin.define({
         googleOnly: Schema.Boolean,
         fadeWhenIdle: Schema.Boolean,
         showTitlebarButton: Schema.Boolean,
+        floatAboveWindows: Schema.optional(Schema.Boolean),
         posX: Schema.Number,
         posY: Schema.Number,
+        floatX: Schema.optional(Schema.Number),
+        floatY: Schema.optional(Schema.Number),
       }),
       DEFAULT_PREFS,
     ),
@@ -47,6 +50,7 @@ export const definition = Plugin.define({
         "Control Thought Pet (/pet goldie|sparky|incog|sunset|noog|gluey|chomper|<custom>|create|trace|hybrid|roast|quiet|demo|show|hide|settings)",
       "command.create": "Thought Pet: Create Custom Pet…",
       "command.model": "Thought Pet: Choose Curator Model…",
+      "command.float": "Thought Pet: Toggle Float Above Windows",
       "command.toggle": "Toggle Thought Pet Visibility",
       "command.cycleChar": "Next Thought Pet Character",
       "command.cycleBubble": "Cycle Thought Pet Speech Mode",
@@ -68,6 +72,9 @@ export const definition = Plugin.define({
       "settings.enabled.title": "Show floating desktop pet",
       "settings.enabled.description":
         "Floats a draggable companion over OpenCode Desktop that reacts in real time to streaming thinking traces.",
+      "settings.floatAboveWindows.title": "Float above other windows",
+      "settings.floatAboveWindows.description":
+        "Detaches your Thought Pet into an always-on-top transparent overlay visible over every app and workspace, even when OpenCode is in the background.",
       "settings.bubbleMode.title": "Speech bubble mode",
       "settings.bubbleMode.description":
         "Trace Highlights surfaces verbatim snippets picked out of the thinking trace (stays quiet when the trace is boring).",

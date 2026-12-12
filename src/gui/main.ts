@@ -10,7 +10,12 @@ import {
   type CustomPetPack,
 } from "../core/custom-pets.js";
 import { MOOD_IDS, type MoodId } from "../core/types.js";
-import { CustomPetsIpc, type CustomPetsState } from "./contract.js";
+import {
+  CustomPetsIpc,
+  FloatingPetIpc,
+  type CustomPetsState,
+} from "./contract.js";
+import { createFloatingPetController } from "./floating-window.js";
 
 function resolvePetsDir(): string {
   const xdg = process.env.XDG_CONFIG_HOME?.trim();
@@ -204,7 +209,54 @@ export const main: Plugin.MainSetup = (ctx) => {
 
   syncWatchers();
 
+  let floatProvider: {
+    emit(name: "action", data: { readonly type: string; readonly value?: string; readonly x?: number; readonly y?: number }, window?: number): void;
+    dispose(): void;
+  } | null = null;
+
+  const floating = createFloatingPetController({
+    onAction: (action, targetWindowId) => {
+      floatProvider?.emit("action", action, targetWindowId);
+    },
+    focusOwnerWindow: (windowId) => {
+      const target =
+        (windowId !== null ? ctx.windows.get(windowId) : undefined) ??
+        ctx.windows.focused() ??
+        ctx.windows.list()[0];
+      if (!target || target.isDestroyed()) return;
+      try {
+        if (target.isMinimized()) target.restore();
+        target.show();
+        target.focus();
+      } catch {
+        // ignore
+      }
+    },
+    log: (level, message, data) => {
+      ctx.log.write(level, message, data);
+    },
+  });
+
+  floatProvider = ctx.provide(FloatingPetIpc, {
+    sync: (input, caller) => floating.sync(input, caller.window),
+    resetPosition: () => floating.resetPosition(),
+    hide: () => floating.hide(),
+  });
+
+  const stopWinClose = ctx.windows.on("close", () => {
+    // If all OpenCode desktop windows are closing, close the floating pet too so it never lingers.
+    setTimeout(() => {
+      const alive = ctx.windows.list().filter((w) => !w.isDestroyed());
+      if (alive.length === 0) {
+        floating.hide();
+      }
+    }, 100);
+  });
+
   return () => {
+    stopWinClose();
+    floating.dispose();
+    floatProvider?.dispose();
     if (debounceTimer) clearTimeout(debounceTimer);
     try {
       rootWatcher?.close();

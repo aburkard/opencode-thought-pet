@@ -71,8 +71,11 @@ export interface PetPrefs {
   googleOnly: boolean;
   fadeWhenIdle: boolean;
   showTitlebarButton: boolean;
+  floatAboveWindows?: boolean;
   posX: number;
   posY: number;
+  floatX?: number;
+  floatY?: number;
 }
 
 export const DEFAULT_PREFS: PetPrefs = {
@@ -90,8 +93,11 @@ export const DEFAULT_PREFS: PetPrefs = {
   googleOnly: false,
   fadeWhenIdle: true,
   showTitlebarButton: true,
+  floatAboveWindows: false,
   posX: -1,
   posY: -1,
+  floatX: -1,
+  floatY: -1,
 };
 
 export interface EmotionState {

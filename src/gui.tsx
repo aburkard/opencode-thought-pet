@@ -25,14 +25,19 @@ import {
   type CatalogModelLike,
 } from "./core/models.js";
 import {
+  BUBBLE_FONTS,
   BUBBLE_MODES,
   MOOD_IDS,
+  PET_SIZES,
+  TRACE_FREQUENCIES,
+  type BubbleFont,
   type BubbleMode,
   type MoodId,
   type PetId,
+  type PetSize,
   type TraceFrequency,
 } from "./core/types.js";
-import { CustomPetsIpc } from "./gui/contract.js";
+import { CustomPetsIpc, FloatingPetIpc } from "./gui/contract.js";
 import { definition } from "./gui/definition.js";
 import { main } from "./gui/main.js";
 import { PetOverlay } from "./gui/overlay.js";
@@ -54,8 +59,9 @@ export default Plugin.define({
   main,
   setup(ctx) {
     const prefs = () => ctx.stores.prefs.value;
-    const petsIpc =
-      ctx.app.platform === "desktop" ? ctx.main(CustomPetsIpc) : undefined;
+    const isDesktop = ctx.app.platform === "desktop";
+    const petsIpc = isDesktop ? ctx.main(CustomPetsIpc) : undefined;
+    const floatingIpc = isDesktop ? ctx.main(FloatingPetIpc) : undefined;
 
     const getActiveServer = () =>
       ctx.sessions.current()?.server ??
@@ -424,6 +430,104 @@ export default Plugin.define({
       });
     };
 
+    const toggleFloatAboveWindows = () => {
+      if (!isDesktop) {
+        ctx.toast.show({
+          variant: "error",
+          title: "Floating above other windows requires OpenCode Desktop.",
+        });
+        return;
+      }
+      const next = !prefs().floatAboveWindows;
+      ctx.stores.prefs.update((draft) => {
+        draft.floatAboveWindows = next;
+        if (next) draft.enabled = true;
+      });
+      ctx.toast.show({
+        title: next
+          ? "Thought Pet floating above all windows"
+          : "Thought Pet docked back inside OpenCode",
+        duration: 2200,
+      });
+    };
+
+    const resetPosition = () => {
+      ctx.stores.prefs.update((draft) => {
+        draft.posX = -1;
+        draft.posY = -1;
+        draft.floatX = -1;
+        draft.floatY = -1;
+      });
+      void floatingIpc?.resetPosition({ signal: ctx.signal }).catch(() => {});
+      ctx.toast.show({ title: "Thought Pet position reset", duration: 1800 });
+    };
+
+    if (floatingIpc) {
+      const stopFloatActions = floatingIpc.on("action", (action) => {
+        if (action.type === "move" && typeof action.x === "number" && typeof action.y === "number") {
+          ctx.stores.prefs.update((draft) => {
+            draft.floatX = action.x;
+            draft.floatY = action.y;
+          });
+        } else if (action.type === "setCharacter" && action.value) {
+          setCharacter(action.value as PetId, false);
+        } else if (
+          action.type === "setBubbleMode" &&
+          action.value &&
+          (BUBBLE_MODES as readonly string[]).includes(action.value)
+        ) {
+          ctx.stores.prefs.update((draft) => {
+            draft.bubbleMode = action.value as BubbleMode;
+          });
+        } else if (
+          action.type === "setTraceFrequency" &&
+          action.value &&
+          (TRACE_FREQUENCIES as readonly string[]).includes(action.value)
+        ) {
+          ctx.stores.prefs.update((draft) => {
+            draft.traceFrequency = action.value as TraceFrequency;
+          });
+        } else if (
+          action.type === "setBubbleFont" &&
+          action.value &&
+          (BUBBLE_FONTS as readonly string[]).includes(action.value)
+        ) {
+          ctx.stores.prefs.update((draft) => {
+            draft.bubbleFont = action.value as BubbleFont;
+          });
+        } else if (
+          action.type === "setSize" &&
+          action.value &&
+          (PET_SIZES as readonly string[]).includes(action.value)
+        ) {
+          ctx.stores.prefs.update((draft) => {
+            draft.size = action.value as PetSize;
+          });
+        } else if (action.type === "toggleFloat") {
+          toggleFloatAboveWindows();
+        } else if (action.type === "toggleDemo") {
+          ctx.stores.prefs.update((draft) => {
+            draft.enabled = true;
+          });
+          if (tracker.demoRunning()) tracker.stopDemo();
+          else tracker.startDemo();
+        } else if (action.type === "pickModel") {
+          void openModelPicker();
+        } else if (action.type === "createCustom") {
+          void launchCreateCustomPet();
+        } else if (action.type === "openSettings") {
+          ctx.layout.settings("thought-pet");
+        } else if (action.type === "resetPosition") {
+          resetPosition();
+        } else if (action.type === "hide") {
+          ctx.stores.prefs.update((draft) => {
+            draft.enabled = false;
+          });
+        }
+      });
+      onCleanup(stopFloatActions);
+    }
+
     const openPicker = async () => {
       const cast = allCharacters(customDefs());
       const picked = await ctx.dialogs.select<PetId | "__hide__" | "__create__">({
@@ -482,8 +586,11 @@ export default Plugin.define({
           tracker={tracker}
           customDefs={customDefs}
           customPacks={customPacks}
+          floatingIpc={floatingIpc}
+          isDesktop={isDesktop}
           onCreateCustomPet={() => void launchCreateCustomPet()}
           onPickModel={() => void openModelPicker()}
+          onToggleFloat={toggleFloatAboveWindows}
         />
       ),
     });
@@ -547,6 +654,12 @@ export default Plugin.define({
             description: ctx.t("settings.googleOnly.description"),
             keywords: "google gemini model filter",
           },
+          {
+            id: "floatAboveWindows",
+            title: ctx.t("settings.floatAboveWindows.title"),
+            description: ctx.t("settings.floatAboveWindows.description"),
+            keywords: "float always on top above windows overlay desktop pin",
+          },
         ];
       },
       render: () => (
@@ -559,6 +672,8 @@ export default Plugin.define({
           onCreateCustomPet={() => void launchCreateCustomPet()}
           onOpenPetsFolder={openPetsFolder}
           onDeleteCustomPet={(slug, name) => void deleteCustomPet(slug, name)}
+          onResetPosition={resetPosition}
+          isDesktop={isDesktop}
         />
       ),
     });
@@ -622,11 +737,11 @@ export default Plugin.define({
             return;
           }
           if (arg === "reset") {
-            ctx.stores.prefs.update((d) => {
-              d.posX = -1;
-              d.posY = -1;
-            });
-            ctx.toast.show({ title: "Thought Pet position reset", duration: 1800 });
+            resetPosition();
+            return;
+          }
+          if (arg === "float" || arg === "ontop" || arg === "pin" || arg === "desktop") {
+            toggleFloatAboveWindows();
             return;
           }
           if (arg === "roast" || arg === "roasts" || arg === "quips") {
@@ -695,6 +810,17 @@ export default Plugin.define({
         keywords: "curator model picker flash lite luna haiku cheap thought pet",
         group: ctx.t("group.title"),
         run: () => void openModelPicker(),
+      }),
+    );
+
+    ctx.add(
+      Command,
+      (): Command => ({
+        id: "toggle-float",
+        title: ctx.t("command.float"),
+        keywords: "float always on top overlay desktop windows pin thought pet",
+        group: ctx.t("group.title"),
+        run: () => toggleFloatAboveWindows(),
       }),
     );
 

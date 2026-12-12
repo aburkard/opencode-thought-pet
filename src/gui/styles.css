@@ -7,6 +7,17 @@
   font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Inter", sans-serif);
 }
 
+.tp-float-mirror {
+  position: fixed;
+  left: -9999px;
+  top: -9999px;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
+}
+
 .tp-dock {
   position: fixed;
   display: block;

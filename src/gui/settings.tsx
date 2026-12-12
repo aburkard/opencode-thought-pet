@@ -39,6 +39,8 @@ export interface ThoughtPetSettingsProps {
   readonly onCreateCustomPet: () => void;
   readonly onOpenPetsFolder: () => void;
   readonly onDeleteCustomPet: (slug: string, name: string) => void;
+  readonly onResetPosition: () => void;
+  readonly isDesktop: boolean;
 }
 
 export function ThoughtPetSettings(props: ThoughtPetSettingsProps) {
@@ -285,6 +287,26 @@ export function ThoughtPetSettings(props: ThoughtPetSettingsProps) {
           />
         </ui.SettingsRow>
 
+        <Show when={props.isDesktop}>
+          <ui.SettingsRow
+            id="floatAboveWindows"
+            title={ctx.t("settings.floatAboveWindows.title")}
+            description={ctx.t("settings.floatAboveWindows.description")}
+          >
+            <ui.Switch
+              label={ctx.t("settings.floatAboveWindows.title")}
+              hideLabel
+              checked={Boolean(prefs().floatAboveWindows)}
+              onChange={(checked) =>
+                ctx.stores.prefs.update((draft) => {
+                  draft.floatAboveWindows = checked;
+                  if (checked) draft.enabled = true;
+                })
+              }
+            />
+          </ui.SettingsRow>
+        </Show>
+
         <ui.SettingsRow
           id="size"
           title={ctx.t("settings.size.title")}
@@ -379,15 +401,7 @@ export function ThoughtPetSettings(props: ThoughtPetSettingsProps) {
           title={ctx.t("settings.position.title")}
           description={ctx.t("settings.position.description")}
         >
-          <ui.Button
-            onClick={() => {
-              ctx.stores.prefs.update((draft) => {
-                draft.posX = -1;
-                draft.posY = -1;
-              });
-              ctx.toast.show({ title: "Thought Pet position reset", duration: 2000 });
-            }}
-          >
+          <ui.Button onClick={() => props.onResetPosition()}>
             Reset Position
           </ui.Button>
         </ui.SettingsRow>

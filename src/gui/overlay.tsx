@@ -1,4 +1,4 @@
-import type { SetupContext } from "@opencode/plugin/gui";
+import type { SetupContext, TokenValue } from "@opencode/plugin/gui";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { Portal } from "solid-js/web";
 import {
@@ -22,6 +22,7 @@ import {
   type PetSize,
   type TraceFrequency,
 } from "../core/types.js";
+import type { FloatingPetIpc } from "./contract.js";
 import type { definition } from "./definition.js";
 import { PetSprite } from "./sprites.js";
 import type { EmotionTracker } from "./tracker.js";
@@ -72,8 +73,11 @@ export interface PetOverlayProps {
   readonly tracker: EmotionTracker;
   readonly customDefs: () => readonly CharacterDefinition[];
   readonly customPacks: () => ReadonlyMap<string, CustomPetPack>;
+  readonly floatingIpc?: TokenValue<typeof FloatingPetIpc>;
+  readonly isDesktop: boolean;
   readonly onCreateCustomPet: () => void;
   readonly onPickModel: () => void;
+  readonly onToggleFloat: () => void;
 }
 
 export function PetOverlay(props: PetOverlayProps) {
@@ -91,12 +95,15 @@ export function PetOverlay(props: PetOverlayProps) {
   const [dismissedEpoch, setDismissedEpoch] = createSignal(-1);
   const [menuPos, setMenuPos] = createSignal<{ x: number; y: number } | null>(null);
   const [openSub, setOpenSub] = createSignal<"character" | "mode" | "font" | "size" | null>(null);
+  const [floatActive, setFloatActive] = createSignal(false);
+  const [mirrorTick, setMirrorTick] = createSignal(0);
   const [viewport, setViewport] = createSignal({
     w: typeof window !== "undefined" ? window.innerWidth : 1280,
     h: typeof window !== "undefined" ? window.innerHeight : 800,
   });
 
   let svgEl: SVGSVGElement | undefined;
+  let mirrorSvgEl: SVGSVGElement | undefined;
   let menuEl: HTMLDivElement | undefined;
   let pokeTimer: ReturnType<typeof setTimeout> | undefined;
   let pokeBubbleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -423,9 +430,135 @@ export function PetOverlay(props: PetOverlayProps) {
     closeMenu();
   };
 
+  // Forward poke / dismiss interactions from the detached always-on-top window.
+  if (props.floatingIpc) {
+    const unsubFloat = props.floatingIpc.on("action", (action) => {
+      if (action.type === "poke") {
+        triggerPoke();
+      } else if (action.type === "dismiss") {
+        setPokeText(null);
+        setDismissedEpoch(emotion().moodEpoch);
+      }
+    });
+    onCleanup(unsubFloat);
+  }
+
+  // Keep the transparent always-on-top Electron overlay in sync when `floatAboveWindows` is ON.
+  createEffect(() => {
+    const ipc = props.floatingIpc;
+    const p = prefs();
+    const visible = isVisible();
+    const wantsFloat = Boolean(props.isDesktop && ipc && p.floatAboveWindows && visible);
+
+    if (!ipc || !props.isDesktop) {
+      setFloatActive(false);
+      return;
+    }
+
+    if (!wantsFloat) {
+      if (floatActive()) {
+        setFloatActive(false);
+        void ipc.hide({ signal: props.ctx.signal }).catch(() => {});
+      }
+      return;
+    }
+
+    // Track every reactive input that affects the floating sprite, bubble, or native context menu.
+    const c = charDef();
+    const st = emotion();
+    const view = bubbleView();
+    const isDim = Boolean(p.fadeWhenIdle && st.mood === "idle" && !pokeText());
+    const isPoked = poked();
+    const px = petPx();
+    const demo = props.tracker.demoRunning();
+    const cast = castList();
+    activeCustomPack();
+    mirrorTick();
+
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      const svgHtml = mirrorSvgEl?.outerHTML ?? "";
+      if (!svgHtml) return;
+      void ipc
+        .sync(
+          {
+            enabled: true,
+            svgHtml,
+            accentColor: c.accentColor,
+            petPx: px,
+            name: c.name,
+            mood: st.mood,
+            dim: isDim,
+            poked: isPoked,
+            demoRunning: demo,
+            eyeTracking: p.eyeTracking,
+            bubbleFont: p.bubbleFont ?? "comic",
+            bubble: view
+              ? {
+                  kind: view.kind,
+                  quote: view.quote,
+                  roast: view.roast,
+                  status: view.status,
+                }
+              : null,
+            posX: typeof p.floatX === "number" ? p.floatX : -1,
+            posY: typeof p.floatY === "number" ? p.floatY : -1,
+            menu: {
+              character: c.id,
+              bubbleMode: p.bubbleMode,
+              traceFrequency: p.traceFrequency ?? "balanced",
+              bubbleFont: p.bubbleFont ?? "comic",
+              size: p.size,
+              liveAiQuips: p.liveAiQuips,
+              demoRunning: demo,
+              characters: cast.map((item) => ({
+                id: item.id,
+                name: item.name,
+                tag: item.roastTag,
+              })),
+            },
+          },
+          { signal: props.ctx.signal },
+        )
+        .then((ok) => {
+          if (!cancelled) setFloatActive(Boolean(ok));
+        })
+        .catch(() => {
+          if (!cancelled) setFloatActive(false);
+        });
+    });
+
+    onCleanup(() => {
+      cancelled = true;
+    });
+  });
+
+  onCleanup(() => {
+    if (props.floatingIpc) {
+      void props.floatingIpc.hide().catch(() => {});
+    }
+  });
+
   return (
-    <Show when={isVisible()}>
-      <Portal mount={document.body}>
+    <>
+      <Show when={props.isDesktop && prefs().floatAboveWindows && isVisible()}>
+        <div class="tp-float-mirror" aria-hidden="true">
+          <PetSprite
+            character={charDef().id}
+            mood={emotion().mood}
+            poked={poked()}
+            customPack={activeCustomPack()}
+            svgRef={(el) => {
+              mirrorSvgEl = el;
+              setMirrorTick((n) => n + 1);
+            }}
+          />
+        </div>
+      </Show>
+
+      <Show when={isVisible() && !floatActive()}>
+        <Portal mount={document.body}>
         <div
           class="tp-portal"
           style={{ "--tp-accent": charDef().accentColor }}
@@ -755,6 +888,21 @@ export function PetOverlay(props: PetOverlayProps) {
                   </div>
 
                   <div class="tp-menu-sep" />
+                  <Show when={props.isDesktop}>
+                    <button
+                      type="button"
+                      class="tp-menu-item"
+                      data-active={prefs().floatAboveWindows ? "true" : "false"}
+                      onPointerEnter={() => setOpenSub(null)}
+                      onClick={() => {
+                        closeMenu();
+                        props.onToggleFloat();
+                      }}
+                    >
+                      <span>Float Above All Windows</span>
+                      <span class="tp-menu-tag">{prefs().floatAboveWindows ? "ON" : "OFF"}</span>
+                    </button>
+                  </Show>
                   <button
                     type="button"
                     class="tp-menu-item"
@@ -811,5 +959,6 @@ export function PetOverlay(props: PetOverlayProps) {
         </div>
       </Portal>
     </Show>
+    </>
   );
 }
