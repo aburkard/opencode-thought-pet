@@ -29,18 +29,21 @@ Reasoning models like Gemini 4 Neon have hilarious inner monologues — gushing 
 
 ## Install
 
-Clone straight into your OpenCode plugins folder. The built bundle is checked in, so no Node or build step is needed:
+Add `opencode-thought-pet` to `plugins` in your `~/.config/opencode/opencode.jsonc`:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["opencode-thought-pet"]
+}
+```
+
+OpenCode picks it up automatically on save — no restart needed.
+
+Or clone it directly into your local plugins folder (the built bundle is checked in, so no Node or build step is needed):
 
 ```bash
 git clone https://github.com/aburkard/opencode-thought-pet ~/.config/opencode/plugins/opencode-thought-pet
-```
-
-OpenCode Desktop picks it up automatically (reload or restart once if it's already open).
-
-To update later:
-
-```bash
-git -C ~/.config/opencode/plugins/opencode-thought-pet pull
 ```
 
 ## Using it
