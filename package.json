@@ -24,6 +24,7 @@
   ],
   "files": [
     "src",
+    "!src/__tests__",
     "dist",
     "skills",
     "README.md",
@@ -41,7 +42,8 @@
     "watch": "vite build --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "npm run typecheck && npm run test && npm run build"
+    "check": "npm run typecheck && npm run test && npm run build",
+    "prepublishOnly": "npm run check"
   },
   "dependencies": {
     "@opencode/plugin": "^2.4.3"

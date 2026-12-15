@@ -4,7 +4,7 @@ A desktop pet for [OpenCode](https://opencode.ai/) that watches your model's thi
 
 Reasoning models like Gemini 4 Neon have hilarious inner monologues — gushing like an over-caffeinated golden retriever one second, spiraling into dramatic self-doubt the next. Thought Pet scans the live stream with a cheap fast model, stays quiet during routine file-reading, and surfaces the best lines in a comic word balloon with matching animated expressions.
 
-![Thought Pet floating inside OpenCode Desktop](assets/hero.png)
+![Thought Pet floating inside OpenCode Desktop](https://raw.githubusercontent.com/aburkard/opencode-thought-pet/main/assets/hero.png)
 
 ## Why it's fun
 
@@ -15,7 +15,7 @@ Reasoning models like Gemini 4 Neon have hilarious inner monologues — gushing 
 
 ## Meet the cast
 
-![All 7 built-in Thought Pets plus custom pet creator](assets/cast.png)
+![All 7 built-in Thought Pets plus custom pet creator](https://raw.githubusercontent.com/aburkard/opencode-thought-pet/main/assets/cast.png)
 
 - **Goldie** — The viral "golden retriever of models" wearing a glowing Gemini collar tag.
 - **Sparky** — Faceted Gemini Neon crystal sparkle with Clippy eyebrows.
@@ -25,7 +25,7 @@ Reasoning models like Gemini 4 Neon have hilarious inner monologues — gushing 
 - **Gluey** — "Non-Toxic AI Glue" squeeze bottle with an `AI ✨` pin, a horrified glue-covered pizza slice, and a recommended daily rock.
 - **Chomper** — Feral, fanged Chrome wheel devouring a 64GB RAM stick with a `99+` tab counter that hits `OOM` during spirals.
 
-![Live mood expressions for Goldie and Incog](assets/moods.png)
+![Live mood expressions for Goldie and Incog](https://raw.githubusercontent.com/aburkard/opencode-thought-pet/main/assets/moods.png)
 
 ## Install
 

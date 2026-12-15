@@ -117,6 +117,7 @@ export function createEmotionTracker(
   ) => {
     const p = prefs();
     if (!p.enabled || !p.liveAiQuips || p.bubbleMode === "off") return;
+    if (!p.floatAboveWindows && typeof document !== "undefined" && document.hidden) return;
 
     const current = ctx.sessions.current();
     if (!current || current.key !== key) return;
@@ -195,6 +196,10 @@ export function createEmotionTracker(
         const latestCursor = cursors.get(key);
         if (!latestCursor || latestCursor.turnId !== turnAtRequest) return;
 
+        // If the user switched away while this request was in flight, drop queued work so we never
+        // burn follow-up calls on a background chat.
+        const stillViewing = ctx.sessions.current()?.key === key;
+
         if (res.interesting) {
           const latestState = sessions.get(key);
           if (latestState) {
@@ -212,15 +217,15 @@ export function createEmotionTracker(
               customDefs(),
             );
             sessions.set(key, updated);
-            bump();
+            if (stillViewing) bump();
           }
         }
 
         // If reasoning.ended arrived while we were busy and nothing interesting surfaced yet
-        // (or there is substantial unread text left), run the queued final pass now.
+        // (or there is substantial unread text left), run the queued final pass only if this chat is still active.
         const queued = latestCursor.pendingFinal;
         latestCursor.pendingFinal = null;
-        if (queued && queued.turnId === turnAtRequest) {
+        if (stillViewing && queued && queued.turnId === turnAtRequest) {
           const latestFreq = prefs().traceFrequency ?? "balanced";
           const latestCadence = CURATOR_CADENCE[latestFreq] ?? CURATOR_CADENCE.balanced;
           const sameBlock = queued.blockId === latestCursor.blockId;
@@ -256,7 +261,10 @@ export function createEmotionTracker(
     const next = reduceEmotionState(prev, signal, prefs().character, Date.now(), customDefs());
     if (next !== prev) {
       sessions.set(key, next);
-      bump();
+      // Only trigger reactive overlay updates when the currently viewed session changed.
+      if (ctx.sessions.current()?.key === key) {
+        bump();
+      }
     }
 
     if (signal.type === "reasoning.delta") {
@@ -392,6 +400,29 @@ export function createEmotionTracker(
       });
     }
   });
+
+  // Abort any in-flight commentary call immediately when switching sessions so background chats
+  // never hold an API slot or waste requests after you leave them.
+  let lastViewedKey: string | undefined;
+  createEffect(() => {
+    const nextKey = ctx.sessions.current()?.key;
+    if (lastViewedKey !== undefined && lastViewedKey !== nextKey) {
+      const prevCursor = cursors.get(lastViewedKey);
+      if (prevCursor) prevCursor.pendingFinal = null;
+      curator.cancel();
+    }
+    lastViewedKey = nextKey;
+  });
+
+  if (typeof document !== "undefined") {
+    const onVisibilityChange = () => {
+      if (document.hidden && !prefs().floatAboveWindows) curator.cancel();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    onCleanup(() => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    });
+  }
 
   createEffect(() => {
     const current = ctx.sessions.current();

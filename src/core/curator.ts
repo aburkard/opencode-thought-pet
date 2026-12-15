@@ -495,18 +495,21 @@ export interface TraceCuratorOptions {
   readonly minStreamChars?: number;
   readonly minEndChars?: number;
   readonly timeoutMs?: number;
+  readonly timeoutCooldownMs?: number;
   readonly coldBootRetryDelaysMs?: readonly number[];
   readonly now?: () => number;
 }
 
 export class TraceCurator {
   private lastRequestAt = 0;
+  private timeoutBackoffUntil = 0;
   private activeController: AbortController | null = null;
   private readonly unavailableUntil = new Map<string, number>();
   private readonly minIntervalMs?: number;
   private readonly minStreamChars?: number;
   private readonly minEndChars?: number;
   private readonly timeoutMs: number;
+  private readonly timeoutCooldownMs: number;
   private readonly coldBootRetryDelaysMs: readonly number[];
   private readonly now: () => number;
 
@@ -515,6 +518,7 @@ export class TraceCurator {
     this.minStreamChars = options.minStreamChars;
     this.minEndChars = options.minEndChars;
     this.timeoutMs = options.timeoutMs ?? 7000;
+    this.timeoutCooldownMs = options.timeoutCooldownMs ?? 15_000;
     this.coldBootRetryDelaysMs = options.coldBootRetryDelaysMs ?? [350, 750];
     this.now = options.now ?? (() => Date.now());
   }
@@ -524,6 +528,7 @@ export class TraceCurator {
   }
 
   canScan(newChars: number, isFinal: boolean, frequency: TraceFrequency = "balanced"): boolean {
+    if (this.now() < this.timeoutBackoffUntil) return false;
     const cadence = CURATOR_CADENCE[frequency] ?? CURATOR_CADENCE.balanced;
     const minEnd = this.minEndChars ?? cadence.minEndChars;
     const minStream = this.minStreamChars ?? cadence.minStreamChars;
@@ -616,7 +621,12 @@ export class TraceCurator {
     this.activeController = controller;
     this.lastRequestAt = this.now();
 
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      this.timeoutBackoffUntil = this.now() + this.timeoutCooldownMs;
+      controller.abort();
+    }, this.timeoutMs);
     try {
       const promptExcerpt = prepareExcerptWindow(input.excerpt);
       const prompt = buildCuratorPrompt({
@@ -641,9 +651,10 @@ export class TraceCurator {
             signal: controller.signal,
           });
           if (controller.signal.aborted) return { interesting: false };
+          this.timeoutBackoffUntil = 0;
           return parseCuratorResponse(res.text, input.excerpt);
         } catch (err) {
-          if (controller.signal.aborted || isAbortError(err)) {
+          if (timedOut || controller.signal.aborted || isAbortError(err)) {
             return { interesting: false };
           }
           if (isFallthroughModelError(err)) {

@@ -182,18 +182,48 @@ export function PetOverlay(props: PetOverlayProps) {
 
   createEffect(() => {
     if (!isVisible() || !prefs().eyeTracking) return;
+    // Re-cache geometry & pupil elements whenever the rendered SVG, size, or position changes.
+    void charDef().id;
+    void emotion().mood;
+    void activeCustomPack();
+    void prefs().size;
+    void prefs().posX;
+    void prefs().posY;
+    void dragPos();
+
     let raf = 0;
     let mx = 0;
     let my = 0;
+    let cx = 0;
+    let cy = 0;
+    let hasRect = false;
+    let pupils: Array<{ el: SVGCircleElement; bx: number; by: number }> = [];
+    let pupilGroups: SVGGElement[] = [];
+
+    const refreshCache = () => {
+      const svg = svgEl;
+      if (!svg) {
+        hasRect = false;
+        pupils = [];
+        pupilGroups = [];
+        return;
+      }
+      const rect = svg.getBoundingClientRect();
+      hasRect = rect.width > 0;
+      cx = rect.left + rect.width / 2;
+      cy = rect.top + rect.height / 2;
+      pupils = Array.from(svg.querySelectorAll<SVGCircleElement>(".tp-pupil")).map((el) => ({
+        el,
+        bx: Number(el.dataset.cx ?? "0"),
+        by: Number(el.dataset.cy ?? "0"),
+      }));
+      pupilGroups = Array.from(svg.querySelectorAll<SVGGElement>(".tp-pupil-group"));
+    };
 
     const updateEyes = () => {
       raf = 0;
-      const svg = svgEl;
-      if (!svg) return;
-      const rect = svg.getBoundingClientRect();
-      if (!rect.width) return;
-      const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height / 2;
+      if (!hasRect) refreshCache();
+      if (!hasRect || (pupils.length === 0 && pupilGroups.length === 0)) return;
       const dx = mx - cx;
       const dy = my - cy;
       const angle = Math.atan2(dy, dx);
@@ -201,16 +231,15 @@ export function PetOverlay(props: PetOverlayProps) {
       const ox = Math.cos(angle) * dist;
       const oy = Math.sin(angle) * dist;
 
-      svg.querySelectorAll<SVGCircleElement>(".tp-pupil").forEach((el) => {
-        const bx = Number(el.dataset.cx ?? "0");
-        const by = Number(el.dataset.cy ?? "0");
+      for (const { el, bx, by } of pupils) {
         el.setAttribute("cx", (bx + ox).toFixed(2));
         el.setAttribute("cy", (by + oy).toFixed(2));
-      });
+      }
 
-      svg.querySelectorAll<SVGGElement>(".tp-pupil-group").forEach((el) => {
-        el.setAttribute("transform", `translate(${ox.toFixed(2)}, ${oy.toFixed(2)})`);
-      });
+      const tf = `translate(${ox.toFixed(2)}, ${oy.toFixed(2)})`;
+      for (const el of pupilGroups) {
+        el.setAttribute("transform", tf);
+      }
     };
 
     const onMove = (ev: PointerEvent) => {
@@ -219,9 +248,16 @@ export function PetOverlay(props: PetOverlayProps) {
       if (!raf) raf = requestAnimationFrame(updateEyes);
     };
 
+    const onResize = () => {
+      hasRect = false;
+    };
+
+    queueMicrotask(refreshCache);
     window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("resize", onResize, { passive: true });
     onCleanup(() => {
       window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("resize", onResize);
       if (raf) cancelAnimationFrame(raf);
     });
   });

@@ -330,4 +330,50 @@ describe("TraceCurator", () => {
     expect(livelyPrompt).toContain("LIVELY PLAY-BY-PLAY MODE");
     expect(selectivePrompt).toContain("SELECTIVE MODE");
   });
+
+  it("backs off briefly after a timeout without backing off on external cancel", async () => {
+    let clock = 10_000;
+    const curator = new TraceCurator({
+      timeoutMs: 15,
+      timeoutCooldownMs: 12_000,
+      now: () => clock,
+    });
+
+    const slowGenerator = {
+      generateText: vi.fn(
+        ({ signal }: { signal?: AbortSignal }) =>
+          new Promise<{ text: string }>((_, reject) => {
+            signal?.addEventListener("abort", () =>
+              reject(new DOMException("Aborted", "AbortError")),
+            );
+          }),
+      ),
+    };
+
+    const timedOutRes = await curator.curate({
+      generator: slowGenerator,
+      excerpt: "Whoa, that query plan completely exploded on the join!",
+      charId: "goldie",
+      mode: "verbatim",
+      modelSpec: "azure/gpt-6-luna",
+      isFinal: true,
+    });
+    expect(timedOutRes.interesting).toBe(false);
+    expect(curator.canScan(200, true, "lively")).toBe(false);
+
+    clock += 12_000;
+    expect(curator.canScan(200, true, "lively")).toBe(true);
+
+    const pending = curator.curate({
+      generator: slowGenerator,
+      excerpt: "Whoa, that query plan completely exploded on the join!",
+      charId: "goldie",
+      mode: "verbatim",
+      modelSpec: "azure/gpt-6-luna",
+      isFinal: true,
+    });
+    curator.cancel();
+    await pending;
+    expect(curator.canScan(200, true, "lively")).toBe(true);
+  });
 });

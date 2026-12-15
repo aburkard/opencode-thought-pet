@@ -20,7 +20,6 @@ import {
   type CustomPetPack,
 } from "./core/custom-pets.js";
 import {
-  getRecommendedModelRefs,
   rankCuratorModels,
   type CatalogModelLike,
 } from "./core/models.js";
@@ -121,11 +120,18 @@ export default Plugin.define({
       return map;
     });
 
-    const rankedModels = createMemo(() =>
-      rankCuratorModels(configuredModels(), providerNames()),
-    );
+    const rankedModels = createMemo(() => {
+      if (!prefs().enabled) {
+        return { recommended: [], byProvider: [], other: [], expensive: [], all: [] };
+      }
+      return rankCuratorModels(configuredModels(), providerNames());
+    });
     const recommendedRefs = createMemo(() =>
-      getRecommendedModelRefs(configuredModels(), 5),
+      rankedModels().recommended.slice(0, 5).map((m) =>
+        m.fastVariant
+          ? { providerID: m.providerID, id: m.id, variant: m.fastVariant }
+          : { providerID: m.providerID, id: m.id },
+      ),
     );
     const variantLookup = (providerID: string, id: string): string | undefined => {
       const spec = `${providerID}/${id}`;
@@ -171,7 +177,9 @@ export default Plugin.define({
         ]).catch(() => {});
       }
 
-      const catalog = rankedModels();
+      const catalog = prefs().enabled
+        ? rankedModels()
+        : rankCuratorModels(configuredModels(), providerNames());
       const topRec = catalog.recommended[0];
       const currentSpec = prefs().commentaryModel.trim();
       const currentVal =
